@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -267,7 +269,7 @@ export default function RegisterPage() {
               disabled={isSubmitting}
               type="submit"
             >
-              {isSubmitting ? "Creating account..." : "Create an account"}
+              {isSubmitting ? <LoadingIndicator label="Creating account..." /> : "Create an account"}
             </button>
           </form>
 

@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import type { RefObject } from "react";
 import PaperListItem from "@/components/PaperListItem";
 import type { PaperDetails, SearchItem } from "@/lib/types";
@@ -63,7 +65,7 @@ export default function PaperResultsList(props: PaperResultsListProps) {
 
       {canSearch && items.length > 0 ? (
         <div ref={loadMoreRef} className={`mt-3 min-h-6 text-sm ${subtleTextClass}`}>
-          {loadingMore ? "Loading more..." : hasMore ? "Scroll to load more" : "End of results."}
+          {loadingMore ? <LoadingIndicator label="Loading more..." /> : hasMore ? "Scroll to load more" : "End of results."}
         </div>
       ) : null}
     </>

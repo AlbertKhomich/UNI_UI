@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import { useMemo, type ReactNode } from "react";
 import DescribeLocationMap from "@/components/DescribeLocationMap";
 import { extractDescribeLocationPoints } from "@/lib/describeLocations";
@@ -354,7 +356,7 @@ export default function DescribeResultPanel(props: DescribeResultPanelProps) {
         </a>
       </div>
 
-      {loading ? <div className="text-sm">Loading resource description...</div> : null}
+      {loading ? <LoadingIndicator label="Loading resource description..." className="text-sm" /> : null}
       {error ? <div className="text-sm text-red-600">{error}</div> : null}
 
       {!loading && !error ? (

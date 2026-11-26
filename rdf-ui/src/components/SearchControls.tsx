@@ -1,10 +1,11 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import { useState, type RefObject } from "react";
 import { BiSolidZap } from "react-icons/bi";
 import { FiSend, FiTrash2, FiUpload } from "react-icons/fi";
 import { FaRegCopy } from "react-icons/fa";
-import BeatLoader from "react-spinners/BeatLoader";
 import MarkdownAnswer from "@/components/MarkdownAnswer";
 import ToggleSwitch from "@/components/ToggleSwitch";
 
@@ -163,7 +164,7 @@ export default function SearchControls(props: SearchControlsProps) {
                 onClick={onRequestUpload}
               >
                 <FiUpload aria-hidden="true" size={15} />
-                <span>{uploadDocumentsLoading ? "Preparing upload..." : "Upload documents"}</span>
+                {uploadDocumentsLoading ? <LoadingIndicator variant="ai" label="Preparing upload..." /> : <span>Upload documents</span>}
               </button>
             )}
             {hasUploadedDocuments ? (
@@ -174,7 +175,7 @@ export default function SearchControls(props: SearchControlsProps) {
                 onClick={onClearAttachments}
               >
                 <FiTrash2 aria-hidden="true" size={15} />
-                <span>{clearingAttachments ? "Clearing..." : "Clear attachments"}</span>
+                {clearingAttachments ? <LoadingIndicator variant="ai" label="Clearing..." /> : <span>Clear attachments</span>}
               </button>
             ) : null}
             <button
@@ -188,7 +189,7 @@ export default function SearchControls(props: SearchControlsProps) {
             </button>
             {!aiSessionReady && (aiSessionError ? (
               <button type="button" className={prefixButtonClass} onClick={onRetryAiSession}>Retry AI setup</button>
-            ) : <span role="status" className="text-sm text-gray-500">Preparing AI...</span>)}
+            ) : <LoadingIndicator variant="ai" label="Preparing AI..." className="text-sm text-gray-500" />)}
             {aiDocumentStatus ? (
               <span className="text-sm text-gray-500">{aiDocumentStatus}</span>
             ) : null}
@@ -248,10 +249,7 @@ export default function SearchControls(props: SearchControlsProps) {
         {aiEnabled ? (
           <>
             {showWorking && (
-              <div className="flex items-center gap-2 text-sm text-gray-500">
-                <BeatLoader color="#22c55e" size={8} speedMultiplier={0.85} />
-                <span>Working...</span>
-              </div>
+              <LoadingIndicator variant="ai" label="Working..." className="text-sm text-gray-500" />
             )}
             {aiError && <span role="alert" className="whitespace-pre-wrap text-red-600">{aiError}</span>}
             {aiAnswer ? (
@@ -270,7 +268,7 @@ export default function SearchControls(props: SearchControlsProps) {
                 </div>
                 <MarkdownAnswer
                   sources={aiSources}
-                  tail={aiLoading ? <span className="ml-0.5 animate-pulse">▍</span> : undefined}
+                  tail={aiLoading ? <LoadingIndicator variant="ai" label="Generating answer..." hideLabel className="ml-0.5" /> : undefined}
                   text={aiAnswer}
                 />
               </div>
@@ -278,7 +276,7 @@ export default function SearchControls(props: SearchControlsProps) {
           </>
         ) : (
           <>
-            {loading && <span>Searching...</span>}
+            {loading && <LoadingIndicator label="Searching..." />}
             {err && <span className="text-red-600">{err}</span>}
             {!loading && !err && canSearch && !hasItems && <span>No results.</span>}
           </>

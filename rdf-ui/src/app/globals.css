@@ -288,30 +288,6 @@ body {
   width: var(--country-bar-width, 0%);
 }
 
-.country-loading-dots {
-  display: inline-flex;
-  gap: 4px;
-  height: 16px;
-  align-items: center;
-}
-
-.country-loading-dots span {
-  width: 9px;
-  height: 9px;
-  border-radius: 9999px;
-  background: #22c55e;
-  animation: country-loading-dot 0.7s infinite linear;
-  animation-fill-mode: both;
-}
-
-.country-loading-dots span:nth-child(2) {
-  animation-delay: 0.12s;
-}
-
-.country-loading-dots span:nth-child(3) {
-  animation-delay: 0.24s;
-}
-
 @keyframes mode-panel-enter {
   from {
     opacity: 0;
@@ -358,20 +334,6 @@ body {
   }
 }
 
-@keyframes country-loading-dot {
-
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 0.25;
-    transform: scale(0.65);
-  }
-}
-
 .country-popularity-popup .maplibregl-popup-content {
   border-radius: 14px;
   border: 1px solid transparent;
@@ -400,4 +362,23 @@ body {
 .country-popularity-popup.country-popularity-popup--dark.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
 .country-popularity-popup.country-popularity-popup--dark.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
   border-top-color: rgba(2, 8, 23, 0.96);
+}
+.loading-dice {
+  background-color: #151515;
+  mask: url("/rolling-dice-fast.svg") center / contain no-repeat;
+  -webkit-mask: url("/rolling-dice-fast.svg") center / contain no-repeat;
+}
+
+.dark .loading-dice {
+  background-color: white;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light):not(.dark) .loading-dice {
+    background-color: white;
+  }
+}
+
+.loading-dice.loading-dice--ai {
+  background-color: lab(70.5521 -66.5147 45.8073);
 }

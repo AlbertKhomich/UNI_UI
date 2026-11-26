@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -79,7 +81,7 @@ export default function SiteHeader({
             type="button"
           >
             <FiLogOut aria-hidden="true" size={17} />
-            <span>{isSigningOut ? "Signing out..." : "Sign out"}</span>
+            {isSigningOut ? <LoadingIndicator label="Signing out..." /> : <span>Sign out</span>}
           </button>
         ) : authStatus === "unauthenticated" ? (
           <Link className={headerButtonClass} href="/login">
