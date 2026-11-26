@@ -363,22 +363,17 @@ body {
 .country-popularity-popup.country-popularity-popup--dark.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
   border-top-color: rgba(2, 8, 23, 0.96);
 }
-.loading-dice {
-  background-color: #151515;
-  mask: url("/rolling-dice-fast.svg") center / contain no-repeat;
-  -webkit-mask: url("/rolling-dice-fast.svg") center / contain no-repeat;
-}
-
+/* Render the animated SVG as an image; CSS masks can suppress SVG animation. */
 .dark .loading-dice {
-  background-color: white;
+  filter: brightness(0) invert(1);
 }
 
 @media (prefers-color-scheme: dark) {
   html:not(.light):not(.dark) .loading-dice {
-    background-color: white;
+    filter: brightness(0) invert(1);
   }
 }
 
 .loading-dice.loading-dice--ai {
-  background-color: lab(70.5521 -66.5147 45.8073);
+  filter: none;
 }
