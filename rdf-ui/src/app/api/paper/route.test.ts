@@ -202,6 +202,38 @@ describe("GET /api/paper", () => {
     });
   });
 
+  it("uses paper-scoped authorships and preserves numeric order, roles and raw affiliations", async () => {
+    const literal = (value: string) => ({ type: "literal" as const, value });
+    const author = (id: string, order?: string): SparqlRow => ({
+      a: { type: "uri", value: `https://example.org/${id}` },
+      name: literal(id),
+      ...(order ? { authorOrder: literal(order) } : {}),
+    });
+    mockedSparqlSelect.mockResolvedValueOnce([{ title: literal("Paper") }]).mockResolvedValueOnce([
+      { ...author("A-last", "10"), authorPosition: literal("last"), isCorresponding: literal("false") },
+      { ...author("Z-first", "1"), authorPosition: literal("first"), isCorresponding: literal("1"),
+        rawAffiliation: literal("University of Münster and University of Twente") },
+      author("B-second", "2"),
+      author("Legacy"),
+      { ...author("Z-first", "1"), rawAffiliation: literal("University of Münster and University of Twente") },
+    ]);
+    const response = await GET(new Request("http://localhost/api/paper?id=46307"));
+    const body = await response.json();
+    expect(body.authors).toEqual(["Z-first", "B-second", "A-last", "Legacy"]);
+    expect(body.authorsDetailed[0]).toMatchObject({
+      authorOrder: 1, authorPosition: "first", isCorresponding: true,
+      rawAffiliations: ["University of Münster and University of Twente"], affiliations: [],
+    });
+    expect(body.authorsDetailed[2].isCorresponding).toBe(false);
+    expect(body.authorsDetailed[3].authorOrder).toBeUndefined();
+    const query = mockedSparqlSelect.mock.calls[1][0];
+    expect(query).toContain("?authorship upbkg:paper ?paper ; upbkg:author ?a");
+    expect(query).toContain("upbkg:affiliation ?aff");
+    expect(query).toContain(`?a schema:affiliation ?aff .
+            FILTER NOT EXISTS { ?record upbkg:paper ?paper ; upbkg:author ?a . }`);
+    expect(query).toContain("FILTER NOT EXISTS");
+  });
+
   it("accepts a full paper IRI in id", async () => {
     const paperIri = "http://upbkg.data.dice-research.org/id/publication/abc";
     mockedSparqlSelect

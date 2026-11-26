@@ -44,6 +44,13 @@ export type PersonWithAffiliations = {
     affiliations: Aff[];
 };
 
+export type PaperAuthor = PersonWithAffiliations & {
+    authorOrder?: number;
+    authorPosition?: string;
+    isCorresponding?: boolean;
+    rawAffiliations?: string[];
+};
+
 export type Aff = {
     name: string; 
     iri: string;
@@ -63,7 +70,7 @@ export type PaperDetails = {
     authors?: string[];
     editors?: string[];
 
-    authorsDetailed?: PersonWithAffiliations[];
+    authorsDetailed?: PaperAuthor[];
 
     keywords?: string[];
     fields?: string[];

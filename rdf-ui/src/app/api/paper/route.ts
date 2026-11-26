@@ -4,9 +4,10 @@ import { sparqlSelect } from "@/lib/sparql";
 import { toDisplayName } from "@/lib/format";
 import { paperIriFromId } from "@/lib/papers";
 import { SparqlRow } from "@/lib/sparql";
-import { Aff } from "@/lib/types";
+import { PaperAuthor } from "@/lib/types";
 
 const PREFIXES = `
+PREFIX upbkg: <http://upbkg.data.dice-research.org/vocab/>
 PREFIX schema: <https://schema.org/>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX dcterms: <http://purl.org/dc/terms/>
@@ -111,7 +112,7 @@ export async function GET(req: Request) {
         const authorQuery = `
         ${PREFIXES}
         SELECT
-        ?a
+        ?a ?authorOrder ?authorPosition ?isCorresponding ?rawAffiliation
         (SAMPLE(?aName0) AS ?name)
         (SAMPLE(STR(?orcid0)) AS ?orcid)
         ?aff
@@ -120,7 +121,16 @@ export async function GET(req: Request) {
         (MIN(STR(?cc0)) AS ?countryRaw)
       WHERE {
         BIND(<${paperIri}> AS ?paper)
-        ?paper schema:author ?a .
+        {
+          ?authorship upbkg:paper ?paper ; upbkg:author ?a .
+          OPTIONAL { ?authorship upbkg:authorOrder ?authorOrder . }
+          OPTIONAL { ?authorship upbkg:authorPosition ?authorPosition . }
+          OPTIONAL { ?authorship upbkg:isCorresponding ?isCorresponding . }
+          OPTIONAL { ?authorship upbkg:rawAffiliation ?rawAffiliation . }
+        } UNION {
+          ?paper schema:author ?a .
+          FILTER NOT EXISTS { ?record upbkg:paper ?paper ; upbkg:author ?a . }
+        }
 
         OPTIONAL { ?a schema:name ?aName0 . }
         OPTIONAL {
@@ -129,7 +139,13 @@ export async function GET(req: Request) {
         }
 
         OPTIONAL {
-          ?a schema:affiliation ?aff .
+          {
+            ?authorship upbkg:paper ?paper ; upbkg:author ?a ; upbkg:affiliation ?aff .
+          } UNION {
+            ?paper schema:author ?a .
+            ?a schema:affiliation ?aff .
+            FILTER NOT EXISTS { ?record upbkg:paper ?paper ; upbkg:author ?a . }
+          }
 
           OPTIONAL { ?aff schema:name ?affName . }
           BIND(COALESCE(STR(?affName), STR(?aff)) AS ?affLabel0)
@@ -140,7 +156,7 @@ export async function GET(req: Request) {
           OPTIONAL { ?aff schema:addressCountry ?cc0 . }
         }
       }
-      GROUP BY ?a ?aff
+      GROUP BY ?a ?aff ?authorOrder ?authorPosition ?isCorresponding ?rawAffiliation
       ORDER BY LCASE(STR(?name)) STR(?aff)
         `;
 
@@ -151,12 +167,7 @@ export async function GET(req: Request) {
 
         const authorRows = (await sparqlSelect(authorQuery)) as SparqlRow[];
 
-        const byAuthor = new Map<string, {
-          iri: string;
-          name: string;
-          orcid?: string;
-          affiliations: Aff[];
-        }>();
+        const byAuthor = new Map<string, PaperAuthor>();
 
         for (const r of authorRows) {
           const authorIri = (r.a?.value ?? "").trim();
@@ -178,6 +189,21 @@ export async function GET(req: Request) {
           if (!author) continue;
 
           if (!author.orcid && orcid) author.orcid = orcid;
+
+          const order = Number(r.authorOrder?.value);
+          if (Number.isSafeInteger(order) && order > 0) author.authorOrder = order;
+          const position = r.authorPosition?.value.trim();
+          if (position) author.authorPosition = position;
+          const corresponding = r.isCorresponding?.value;
+          if (corresponding === "true" || corresponding === "1") author.isCorresponding = true;
+          else if ((corresponding === "false" || corresponding === "0") && author.isCorresponding === undefined) {
+            author.isCorresponding = false;
+          }
+          const rawAffiliation = r.rawAffiliation?.value.trim();
+          if (rawAffiliation) {
+            author.rawAffiliations ??= [];
+            if (!author.rawAffiliations.includes(rawAffiliation)) author.rawAffiliations.push(rawAffiliation);
+          }
 
           const affIri = (r.aff?.value ?? "").trim();
           if (!affIri) continue;
@@ -204,7 +230,9 @@ export async function GET(req: Request) {
           }
         }
 
-        const authorsDetailed = Array.from(byAuthor.values());
+        const authorsDetailed = Array.from(byAuthor.values()).sort((a, b) =>
+          (a.authorOrder ?? Infinity) - (b.authorOrder ?? Infinity) || a.name.localeCompare(b.name)
+        );
 
         const split = (s: string, sep: string) => (s ? s.split(sep).map((x) => x.trim()).filter(Boolean) : []);
         const splitPipe = (s: string) => split(s, "|");

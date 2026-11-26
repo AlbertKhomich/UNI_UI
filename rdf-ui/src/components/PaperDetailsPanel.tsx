@@ -174,6 +174,11 @@ export default function PaperDetailsPanel(props: PaperDetailsPanelProps) {
                     ) : null}
                   </div>
 
+                  {author.affiliations.length === 0 && (author.rawAffiliations?.length ?? 0) > 0 && (
+                    <div className={isDark ? "text-xs text-gray-400" : "text-xs text-gray-500"}>
+                      {author.rawAffiliations?.join("; ")}
+                    </div>
+                  )}
                   {author.affiliations.length > 0 && (
                     <div className={isDark ? "text-xs text-gray-400" : "text-xs text-gray-500"}>
                       {author.affiliations.map((affiliation, index) => {
@@ -187,6 +192,7 @@ export default function PaperDetailsPanel(props: PaperDetailsPanelProps) {
 
                         return (
                           <span key={`${author.iri}-aff-${index}`}>
+                            {index > 0 ? "; " : null}
                             <span title={affiliation.name}>
                               {affHref ? (
                                 <a href={affHref} target="_blank" rel="noopener noreferrer">

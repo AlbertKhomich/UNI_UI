@@ -1,6 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import PaperDetailsPanel from "./PaperDetailsPanel";
 import type { PaperDetails } from "@/lib/types";
 
@@ -49,6 +49,7 @@ function buildDetail(): PaperDetails {
 }
 
 describe("PaperDetailsPanel", () => {
+  afterEach(cleanup);
   it("renders loading and error states", () => {
     render(
       <PaperDetailsPanel
@@ -64,6 +65,18 @@ describe("PaperDetailsPanel", () => {
     expect(screen.getByText("Loading details...")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load expanded paper information.");
     expect(screen.getByRole("alert")).toHaveTextContent("Failed to load");
+  });
+
+  it("renders raw affiliations without author order or role labels", () => {
+    const detail = buildDetail();
+    Object.assign(detail.authorsDetailed![0], {
+      authorOrder: 2, authorPosition: "last", isCorresponding: true,
+      affiliations: [], rawAffiliations: ["University of Münster, Germany"],
+    });
+    render(<PaperDetailsPanel detail={detail} detailsClass="details" detailsError={undefined}
+      isDark={false} loadingDetails={false} onSelectAuthor={vi.fn()} />);
+    expect(screen.queryByText(/Author 2|Last author|Corresponding author/)).not.toBeInTheDocument();
+    expect(screen.getByText("University of Münster, Germany")).toBeInTheDocument();
   });
 
   it("renders details and emits author selection callback", () => {
