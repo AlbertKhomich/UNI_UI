@@ -18,7 +18,6 @@ export function uploadErrorMessage(status: number, payload: unknown): string {
     401: "Sign in again to upload documents.",
     403: "You do not have permission to upload documents.",
     408: "The upload timed out. Try again with a smaller file.",
-    413: "The upload exceeds a size or file-count limit. Try fewer or smaller files.",
     415: "The server does not accept this file type.",
     422: "The server could not process the selected documents.",
     429: "Wait for any active upload to finish, then try again shortly.",
@@ -28,8 +27,11 @@ export function uploadErrorMessage(status: number, payload: unknown): string {
   };
   const upstream = payload && typeof payload === "object" && "upstream" in payload ? payload.upstream : undefined;
   const message = detail(upstream) || detail(payload);
-  const reason = message === "Request body exceeds the size limit."
-    ? "The total upload must fit within 16 MiB, including form data."
-    : message === "Too many requests. Try again shortly." ? hints[429] : message;
+  if (status === 413) {
+    const limit = "The maximum total upload size is 16 MiB per request, including form data.";
+    const context = message && message !== "Request body exceeds the size limit." ? message + " " : "";
+    return `${context}${limit} (HTTP 413)`;
+  }
+  const reason = message === "Too many requests. Try again shortly." ? hints[429] : message;
   return `${reason || hints[status] || "The server could not complete the upload."} (HTTP ${status})`;
 }
