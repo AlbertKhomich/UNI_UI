@@ -1,3 +1,4 @@
+import { InvalidSparqlIri, sparqlIri } from "@/lib/sparqlIri";
 import { NextResponse } from "next/server";
 import { toErrorMessage } from "@/lib/errors";
 import { canonicalizeUpbkgIri } from "@/lib/query";
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     const iri = parseDescribeIri(rawIri);
     if (!iri) return NextResponse.json({ error: "Missing or invalid iri" }, { status: 400 });
 
-    const query = `DESCRIBE <${iri}>`;
+    const query = `DESCRIBE ${sparqlIri(iri)}`;
     const payload = await sparqlDescribe(query);
     const parsed = parseDescribeBodyWithN3(payload.body, payload.contentType);
     return NextResponse.json({
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
         : {}),
     });
   } catch (error: unknown) {
+      if (error instanceof InvalidSparqlIri) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ error: toErrorMessage(error) }, { status: 500 });
   }
 }

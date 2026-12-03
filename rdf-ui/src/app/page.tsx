@@ -15,7 +15,7 @@ import { useCountryStats } from "@/hooks/useCountryStats";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useSearchState } from "@/hooks/useSearchState";
 import { useTheme } from "@/hooks/useTheme";
-import { RagStreamError, withRagSessionRetry } from "@/lib/ragRetry";
+import { RagRateLimitError, RagStreamError, withRagSessionRetry } from "@/lib/ragRetry";
 import {
   canonicalizeUpbkgIri,
   extractDirectAuthorIri,
@@ -159,6 +159,7 @@ async function readApiJson(response: Response, fallback: string): Promise<unknow
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const message = isRecord(payload) && typeof payload.error === "string" ? payload.error : fallback;
+    if (response.status === 429) throw new RagRateLimitError(message);
     throw new Error(message);
   }
   return payload;
@@ -456,8 +457,7 @@ export default function HomePage() {
     const response = await fetch("/api/rag/session", { method: "PATCH" });
     await readApiJson(response, "Failed to refresh your RAG session");
     setRagSessionStatus("ready");
-    setHasAiDocuments(false);
-    setAiDocumentStatus("idle");
+    await pollDocumentStatus();
     setAiSources([]);
   }
 

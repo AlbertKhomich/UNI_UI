@@ -10,7 +10,7 @@ export const registrationSchema = z
     password: z
       .string()
       .min(8, "Password must be at least 8 characters.")
-      .max(72, "Password must be at most 72 characters."),
+      .refine(value => new TextEncoder().encode(value).length <= 72, "Password must be at most 72 UTF-8 bytes."),
     confirmPassword: z.string().min(1, "Confirm your password."),
     terms: z
       .boolean()

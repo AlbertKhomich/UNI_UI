@@ -1,20 +1,19 @@
+import { reserve, readQuestion } from "@/lib/requestLimits";
 import { NextResponse } from "next/server";
 import { proxyRagResponse, ragUrl, requireRagSessionForRequest } from "@/app/api/rag/_lib";
 
 export const maxDuration = 600;
 
 export async function POST(request: Request) {
+  let release: (() => void) | undefined;
   try {
     const session = await requireRagSessionForRequest();
-    const body = await request.json().catch(() => null);
-    const question = typeof body?.question === "string" ? body.question.trim() : "";
-
-    if (!question) {
-      return NextResponse.json({ error: "Enter a question before asking." }, { status: 400 });
-    }
+    release = reserve([`query:${session.owner}`, 20, 3], ["query", 120, 12]);
+    const question = await readQuestion(request);
 
     const response = await fetch(ragUrl(`/sessions/${encodeURIComponent(session.id)}/queries`), {
       method: "POST",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(600_000)]),
       headers: {
         Authorization: `Bearer ${session.token}`,
         "Content-Type": "application/json",
@@ -22,10 +21,12 @@ export async function POST(request: Request) {
       body: JSON.stringify({ question, uris: [] }),
     });
 
-    return proxyRagResponse(response, "Failed to ask RAG session");
+    return await proxyRagResponse(response, "Failed to ask RAG session");
   } catch (error: unknown) {
     if (error instanceof NextResponse) return error;
     const message = error instanceof Error ? error.message : "Failed to ask RAG session";
     return NextResponse.json({ error: message }, { status: 500 });
+  } finally {
+    release?.();
   }
 }

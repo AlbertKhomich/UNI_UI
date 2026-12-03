@@ -1,3 +1,4 @@
+import { InvalidSparqlIri, sparqlIri } from "@/lib/sparqlIri";
 import { NextResponse } from "next/server";
 import {
   buildCountryIndex,
@@ -206,9 +207,9 @@ function extractDirectPaperIri(input: string): string | null {
 function buildDirectAuthorIriFilter(directAuthorIri: string): string {
   const candidates = buildAuthorIriCandidates(directAuthorIri);
   if (candidates.length === 0) return "";
-  if (candidates.length === 1) return `?paper schema:author <${candidates[0]}> .`;
+  if (candidates.length === 1) return `?paper schema:author ${sparqlIri(candidates[0])} .`;
 
-  const values = candidates.map((candidate) => `<${candidate}>`).join(" ");
+  const values = candidates.map((candidate) => `${sparqlIri(candidate)}`).join(" ");
   return `
     VALUES ?directAuthorIri { ${values} }
     ?paper schema:author ?directAuthorIri .
@@ -220,7 +221,7 @@ function buildDirectAuthorNameQuery(directAuthorIri: string): string | null {
   if (candidates.length === 0) return null;
 
   const values = candidates
-    .map((candidate, idx) => `(<${candidate}> ${idx})`)
+    .map((candidate, idx) => `(${sparqlIri(candidate)} ${idx})`)
     .join(" ");
 
   return `${PREFIXES}
@@ -235,10 +236,9 @@ function buildDirectAuthorNameQuery(directAuthorIri: string): string | null {
 }
 
 async function resolveDirectAuthorName(directAuthorIri: string): Promise<{ iri: string; name: string } | null> {
-  const q = buildDirectAuthorNameQuery(directAuthorIri);
-  if (!q) return null;
-
   try {
+    const q = buildDirectAuthorNameQuery(directAuthorIri);
+    if (!q) return null;
     const rows = await sparqlSelect(q);
     const iri = (rows[0]?.author?.value ?? "").trim();
     const name = (rows[0]?.name?.value ?? "").trim();
@@ -537,7 +537,7 @@ function buildDirectQuery(paperIri: string, trr318Enabled: boolean) {
       (GROUP_CONCAT(DISTINCT ?aNamePick; separator=";") AS ?authors)
       (GROUP_CONCAT(DISTINCT STR(?a); separator="|") AS ?authorIris)
     WHERE {
-      BIND(<${paperIri}> AS ?paper)
+      BIND(${sparqlIri(paperIri)} AS ?paper)
       ${buildTrr318Filter(trr318Enabled)}
       ${EXCLUDE_SAMMELBAND_FILTER}
       OPTIONAL { ?paper schema:name ?name . }
@@ -566,7 +566,7 @@ function buildAuthorJoinPattern(authorQ: string): string {
   if (iriMatch?.[2]) {
     const authorIri = iriMatch[2].replace(/[)>.,;]+$/, "");
     return `
-      ?paper schema:author <${authorIri}> .
+      ?paper schema:author ${sparqlIri(authorIri)} .
     `;
   }
 
@@ -603,7 +603,7 @@ function buildAffiliationJoinPattern(affiliationQ: string): string {
     const affiliationIri = iriMatch[2].replace(/[)>.,;]+$/, "");
     return `
       ?paper schema:author ?aa2 .
-      ?aa2 schema:affiliation <${affiliationIri}> .
+      ?aa2 schema:affiliation ${sparqlIri(affiliationIri)} .
     `;
   }
 
@@ -999,6 +999,7 @@ export async function GET(req: Request) {
         cacheSet(cacheKey, payload);
         return NextResponse.json(payload);
     } catch (error: unknown) {
+      if (error instanceof InvalidSparqlIri) return NextResponse.json({ error: error.message }, { status: 400 });
         return NextResponse.json(
             { error: toErrorMessage(error, "Unknown error") },
             { status: 500 }

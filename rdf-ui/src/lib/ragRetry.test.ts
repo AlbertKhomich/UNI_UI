@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RagStreamError, withRagSessionRetry } from "./ragRetry";
+import { RagRateLimitError, RagStreamError, withRagSessionRetry } from "./ragRetry";
 
 describe("RAG request recovery", () => {
   it.each([false, true])("retries model unavailability without replacing the session (authenticated=%s)", async (authenticated) => {
@@ -35,6 +35,15 @@ describe("RAG request recovery", () => {
     const operation = vi.fn().mockRejectedValue(error);
     const refresh = vi.fn();
     await expect(withRagSessionRetry(false, operation, refresh)).rejects.toBe(error);
+    expect(operation).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("propagates a rate limit without refreshing or resubmitting", async () => {
+    const error = new RagRateLimitError("Too many requests");
+    const operation = vi.fn().mockRejectedValue(error);
+    const refresh = vi.fn();
+    await expect(withRagSessionRetry(true, operation, refresh)).rejects.toBe(error);
     expect(operation).toHaveBeenCalledOnce();
     expect(refresh).not.toHaveBeenCalled();
   });

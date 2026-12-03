@@ -1,23 +1,16 @@
-import { hash } from "bcryptjs";
+import { limitedBody, reserve } from "@/lib/requestLimits";
+import { hashPassword } from "@/lib/password";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { registrationSchema } from "@/lib/registration";
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "P2002"
-  );
-}
 
 export async function POST(request: Request) {
   let body: unknown;
 
   try {
-    body = await request.json();
-  } catch {
+    body = await (await limitedBody(request, 8192)).json();
+  } catch (error) {
+    if (error instanceof NextResponse) return error;
     return NextResponse.json(
       { error: "Request body must be valid JSON." },
       { status: 400 },
@@ -39,44 +32,20 @@ export async function POST(request: Request) {
   const email = parsed.data.email.toLowerCase();
   const { password } = parsed.data;
 
+  let release: (() => void) | undefined;
   try {
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true },
-    });
-
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "An account with this email already exists." },
-        { status: 409 },
-      );
-    }
-
-    const passwordHash = await hash(password, 12);
-    const user = await prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-      },
-      select: {
-        id: true,
-        email: true,
-      },
-    });
-
-    return NextResponse.json({ success: true, user }, { status: 201 });
+    release = reserve(["registration", 60, 6]);
+    const passwordHash = await hashPassword(password);
+    await prisma.user.createMany({ data: [{ email, passwordHash }], skipDuplicates: true });
+    return NextResponse.json({ success: true }, { status: 201 });
   } catch (error: unknown) {
-    if (isUniqueConstraintError(error)) {
-      return NextResponse.json(
-        { error: "An account with this email already exists." },
-        { status: 409 },
-      );
-    }
-
+    if (error instanceof NextResponse) return error;
     console.error("Failed to register user", error);
     return NextResponse.json(
       { error: "Unable to create the account. Please try again." },
       { status: 500 },
     );
+  } finally {
+    release?.();
   }
 }

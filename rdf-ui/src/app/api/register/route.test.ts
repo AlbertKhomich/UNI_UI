@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { compare } from "bcryptjs";
+import { matchesPassword } from "@/lib/password";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { POST } from "./route";
@@ -84,7 +84,6 @@ describe("POST /api/register", () => {
     expect(response.status).toBe(201);
     expect(body).toMatchObject({
       success: true,
-      user: { email: normalizedEmail },
     });
 
     const user = await prisma.user.findUnique({
@@ -95,7 +94,7 @@ describe("POST /api/register", () => {
     expect(user?.email).toBe(normalizedEmail);
     expect(user?.passwordHash).toBeTruthy();
     expect(user?.passwordHash).not.toBe(VALID_PASSWORD);
-    await expect(compare(VALID_PASSWORD, user?.passwordHash ?? "")).resolves.toBe(true);
+    await expect(matchesPassword(VALID_PASSWORD, user?.passwordHash ?? "")).resolves.toBe(true);
     expect(JSON.stringify(user)).not.toContain(VALID_PASSWORD);
     expect(JSON.stringify(body)).not.toContain(VALID_PASSWORD);
   });
@@ -124,7 +123,7 @@ describe("POST /api/register", () => {
     );
   });
 
-  it("rejects registering the same normalized email twice", async () => {
+  it("keeps a single account and returns the same response for duplicate registration", async () => {
     const email = `${TEST_EMAIL_PREFIX}duplicate@example.com`;
 
     const firstResponse = await registerUser({ email });
@@ -132,9 +131,9 @@ describe("POST /api/register", () => {
     const secondBody = await secondResponse.json();
 
     expect(firstResponse.status).toBe(201);
-    expect(secondResponse.status).toBe(409);
+    expect(secondResponse.status).toBe(201);
     expect(secondBody).toEqual({
-      error: "An account with this email already exists.",
+      success: true,
     });
     await expect(prisma.user.count({
       where: { email },

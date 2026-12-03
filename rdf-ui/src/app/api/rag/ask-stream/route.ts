@@ -1,3 +1,4 @@
+import { reserve, readQuestion } from "@/lib/requestLimits";
 import { NextResponse } from "next/server";
 import WebSocket from "ws";
 import { ragUrl, requireRagSessionForRequest } from "@/app/api/rag/_lib";
@@ -16,22 +17,24 @@ function encodeEvent(event: unknown): Uint8Array {
 }
 
 export async function POST(request: Request) {
+  let release: (() => void) | undefined;
   try {
     const session = await requireRagSessionForRequest();
-    const body = await request.json().catch(() => null);
-    const question = typeof body?.question === "string" ? body.question.trim() : "";
+    release = reserve([`query:${session.owner}`, 20, 3], ["query", 120, 12]);
+    const question = await readQuestion(request);
 
-    if (!question) {
-      return NextResponse.json({ error: "Enter a question before asking." }, { status: 400 });
-    }
-
+    let canceled = false;
+    let abort: (() => void) | undefined;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         let closed = false;
         const close = () => {
           if (closed) return;
           closed = true;
-          controller.close();
+          clearTimeout(timer);
+          if (abort) request.signal.removeEventListener("abort", abort);
+          release?.();
+          if (!canceled) controller.close();
         };
         const send = (event: unknown) => {
           if (!closed) controller.enqueue(encodeEvent(event));
@@ -40,10 +43,12 @@ export async function POST(request: Request) {
           headers: { Authorization: `Bearer ${session.token}` },
         });
 
-        request.signal.addEventListener("abort", () => {
-          socket.close();
+        abort = () => {
+          socket.terminate();
           close();
-        });
+        };
+        const timer = setTimeout(abort, 600_000);
+        request.signal.addEventListener("abort", abort, { once: true });
 
         socket.on("open", () => {
           socket.send(JSON.stringify({ question, uris: [] }));
@@ -54,7 +59,7 @@ export async function POST(request: Request) {
           try {
             const event = JSON.parse(text);
             send(event);
-            if (event?.type === "done") {
+            if (event?.type === "done" || event?.type === "error") {
               socket.close();
               close();
             }
@@ -69,6 +74,11 @@ export async function POST(request: Request) {
         });
 
         socket.on("close", close);
+        if (request.signal.aborted) abort();
+      },
+      cancel() {
+        canceled = true;
+        abort?.();
       },
     });
 
@@ -79,6 +89,7 @@ export async function POST(request: Request) {
       },
     });
   } catch (error: unknown) {
+    release?.();
     if (error instanceof NextResponse) return error;
     const message = error instanceof Error ? error.message : "Failed to ask RAG session";
     return NextResponse.json({ error: message }, { status: 500 });
