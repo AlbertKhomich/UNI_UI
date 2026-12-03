@@ -1,3 +1,4 @@
+export class RagUploadError extends Error {}
 export class RagRateLimitError extends Error {}
 
 export class RagStreamError extends Error {
@@ -18,7 +19,7 @@ export async function withRagSessionRetry<T>(
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof RagRateLimitError) throw error;
+    if (error instanceof RagRateLimitError || error instanceof RagUploadError) throw error;
     if (error instanceof RagStreamError && error.code === "llm_unavailable") {
       // A model failure does not invalidate the RAG session. Retry once for
       // guests and signed-in users, but never replay a partially shown answer.
