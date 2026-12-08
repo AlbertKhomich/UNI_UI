@@ -143,9 +143,15 @@ export async function GET(req: Request) {
           {
             ?authorship upbkg:paper ?paper ; upbkg:author ?a ; upbkg:affiliation ?aff .
           } UNION {
-            ?paper schema:author ?a .
+            ?paper (schema:author|^upbkg:paper/upbkg:author) ?a .
             ?a schema:affiliation ?aff .
-            FILTER NOT EXISTS { ?record upbkg:paper ?paper ; upbkg:author ?a . }
+            FILTER NOT EXISTS {
+              ?record upbkg:paper ?paper ; upbkg:author ?a ; upbkg:affiliation ?paperAff .
+            }
+            FILTER NOT EXISTS {
+              ?record upbkg:paper ?paper ; upbkg:author ?a ; upbkg:rawAffiliation ?raw .
+              FILTER(REGEX(STR(?raw), "[^\\\\s]"))
+            }
           }
 
           OPTIONAL { ?aff schema:name ?affName . }

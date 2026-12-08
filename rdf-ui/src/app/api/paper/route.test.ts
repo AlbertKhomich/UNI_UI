@@ -229,9 +229,9 @@ describe("GET /api/paper", () => {
     const query = mockedSparqlSelect.mock.calls[1][0];
     expect(query).toContain("?authorship upbkg:paper ?paper ; upbkg:author ?a");
     expect(query).toContain("upbkg:affiliation ?aff");
-    expect(query).toContain(`?a schema:affiliation ?aff .
-            FILTER NOT EXISTS { ?record upbkg:paper ?paper ; upbkg:author ?a . }`);
-    expect(query).toContain("FILTER NOT EXISTS");
+    expect(query).toContain("?paper (schema:author|^upbkg:paper/upbkg:author) ?a");
+    expect(query).toMatch(/FILTER NOT EXISTS\s*\{\s*\?record upbkg:paper \?paper ; upbkg:author \?a ; upbkg:affiliation \?paperAff/);
+    expect(query).toMatch(/FILTER NOT EXISTS\s*\{\s*\?record upbkg:paper \?paper ; upbkg:author \?a ; upbkg:rawAffiliation \?raw/);
   });
 
   it("accepts a full paper IRI in id", async () => {
