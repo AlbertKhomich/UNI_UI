@@ -7,6 +7,11 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1
 fi
 
+# Credentials loaded by Next.js and Prisma belong to the service account.
+for env_file in .env .env.local .env.test .env.production .env.production.local; do
+  if [[ -f "$env_file" ]]; then chmod 600 -- "$env_file"; fi
+done
+
 export NVM_DIR="/upb/users/a/akhomich/profiles/unix/cs/.nvm"
 # shellcheck disable=SC1091
 source "$NVM_DIR/nvm.sh"

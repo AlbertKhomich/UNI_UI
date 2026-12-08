@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -138,7 +140,7 @@ export default function RegisterPage() {
 
         if (!signInResult?.ok) {
           setError("root", {
-            message: "Your account was created, but automatic sign-in failed. Please sign in.",
+            message: "Please sign in with your account password.",
           });
           return;
         }
@@ -146,7 +148,7 @@ export default function RegisterPage() {
         router.replace("/");
       } catch {
         setError("root", {
-          message: "Your account was created, but automatic sign-in failed. Please sign in.",
+          message: "Please sign in with your account password.",
         });
       }
     } catch {
@@ -267,7 +269,7 @@ export default function RegisterPage() {
               disabled={isSubmitting}
               type="submit"
             >
-              {isSubmitting ? "Creating account..." : "Create an account"}
+              {isSubmitting ? <LoadingIndicator label="Creating account..." /> : "Create an account"}
             </button>
           </form>
 

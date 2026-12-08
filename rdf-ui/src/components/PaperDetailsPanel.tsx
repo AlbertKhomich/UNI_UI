@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import Image from "next/image";
 import { FaFilePdf, FaGithub } from "react-icons/fa";
 import { countryCodeToFlag, countryCodeToName, toCountryCode } from "@/lib/country";
@@ -47,7 +49,7 @@ export default function PaperDetailsPanel(props: PaperDetailsPanelProps) {
 
   return (
     <div className={detailsClass}>
-      {loadingDetails && <div>Loading details...</div>}
+      {loadingDetails && <LoadingIndicator label="Loading details..." />}
       {detailsError && (
         <div
           role="alert"

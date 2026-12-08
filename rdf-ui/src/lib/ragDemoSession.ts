@@ -3,22 +3,24 @@ export type RagSession = {
   token: string;
 };
 
-const STORE_KEY = "__rdf_viewer_rag_sessions__";
-const DEMO_SESSION_KEY = "demo";
+export const RAG_SESSION_TTL_SECONDS = 7 * 24 * 3600;
 
-type GlobalWithRagStore = typeof globalThis & {
-  [STORE_KEY]?: Map<string, RagSession>;
+const worker = globalThis as typeof globalThis & {
+  demoRagCache?: { session: RagSession; expires: number };
+  pendingDemoSession?: Promise<RagSession>;
 };
 
-const globalStore = globalThis as GlobalWithRagStore;
-const ragSessions = globalStore[STORE_KEY] ?? new Map<string, RagSession>();
-globalStore[STORE_KEY] = ragSessions;
-
 export function getDemoRagSession(): RagSession | null {
-  return ragSessions.get(DEMO_SESSION_KEY) ?? null;
+  const cache = worker.demoRagCache;
+  return cache && Date.now() < cache.expires ? cache.session : null;
 }
 
-export function setDemoRagSession(session: RagSession): RagSession {
-  ragSessions.set(DEMO_SESSION_KEY, session);
-  return session;
+export async function ensureDemoRagSession(create: () => Promise<RagSession>): Promise<RagSession> {
+  const cached = getDemoRagSession();
+  if (cached) return cached;
+  worker.pendingDemoSession ??= create().then(session => {
+    worker.demoRagCache = { session, expires: Date.now() + (RAG_SESSION_TTL_SECONDS - 60) * 1000 };
+    return session;
+  }).finally(() => { delete worker.pendingDemoSession; });
+  return worker.pendingDemoSession;
 }

@@ -1,8 +1,9 @@
+import { reserve } from "@/lib/requestLimits";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getDemoRagSession, setDemoRagSession, type RagSession } from "@/lib/ragDemoSession";
+import { getDemoRagSession, ensureDemoRagSession, RAG_SESSION_TTL_SECONDS, type RagSession } from "@/lib/ragDemoSession";
 
 const RAG_BASE_URL = process.env.RAG_BASE_URL ?? "https://rag.trr318.dice-research.org";
 
@@ -92,14 +93,15 @@ async function createRagSession(): Promise<RagSession> {
 
   const response = await fetch(`${RAG_BASE_URL}/sessions`, {
     method: "POST",
+    signal: AbortSignal.timeout(5000),
     headers: {
       "Content-Type": "application/json",
       "X-Issuer-Token": issuerToken,
     },
     body: JSON.stringify({
       config: {
-        ttl_seconds: 3153600000,
-        sparql_endpoint: "http://131.234.26.202:9080/sparql",
+        ttl_seconds: RAG_SESSION_TTL_SECONDS,
+        sparql_endpoint: "http://127.0.0.1:9084/sparql",
         embedding: { device: "cpu" },
       },
     }),
@@ -121,31 +123,63 @@ async function createRagSession(): Promise<RagSession> {
   return { id, token };
 }
 
-async function ensureRagSessionForUser(user: CurrentUser): Promise<RagSession> {
-  const current = storedRagSession(user);
-  if (current) return current;
+async function updateSession(user: CurrentUser, action: "ensure" | "refresh" | "reset"): Promise<RagSession> {
+  const cached = storedRagSession(user);
+  if (action === "ensure" && cached) return cached;
 
-  const created = await createRagSession();
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      ragSessionId: created.id,
-      ragSessionToken: created.token,
-    },
-  });
+  const release = reserve([`session:${user.id}`, 20, 4]);
+  try {
+    return await prisma.$transaction(async tx => {
+      const [locked] = await tx.$queryRaw<CurrentUser[]>`
+        SELECT "id", "ragSessionId", "ragSessionToken" FROM "User" WHERE "id" = ${user.id} FOR UPDATE
+      `;
+      if (!locked) throw NextResponse.json({ error: "Unknown account." }, { status: 401 });
+      const current = storedRagSession(locked);
+      if (current) {
+        if (action === "ensure") return current;
+        const path = ragUrl(`/sessions/${encodeURIComponent(current.id)}`);
+        const headers = { Authorization: `Bearer ${current.token}` };
+        if (action === "refresh") {
+          const status = await fetch(`${path}/documents`, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
+          if (status.ok) {
+            await status.body?.cancel();
+            return current;
+          }
+          if (![404, 410].includes(status.status)) throw await toProxyError(status, "Failed to verify session");
+        } else {
+          const deleted = await fetch(path, { method: "DELETE", headers, signal: AbortSignal.timeout(5000) });
+          if (!deleted.ok && ![404, 410].includes(deleted.status)) throw await toProxyError(deleted, "Failed to clear session");
+        }
+      }
 
-  return created;
+      const created = await createRagSession();
+      try {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { ragSessionId: created.id, ragSessionToken: created.token },
+        });
+      } catch (error) {
+        // Issuance happened outside Postgres. Undo it if the write failed.
+        await fetch(ragUrl(`/sessions/${encodeURIComponent(created.id)}`), {
+          method: "DELETE", headers: { Authorization: `Bearer ${created.token}` },
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => undefined);
+        throw error;
+      }
+      return created;
+    }, { timeout: 20_000 });
+  } finally {
+    release();
+  }
 }
 
-export async function ensureUserRagSession(): Promise<RagSession> {
-  return ensureRagSessionForUser(await requireCurrentUser());
+export async function ensureUserRagSession() {
+  const user = await requireCurrentUser();
+  return { ...await updateSession(user, "ensure"), owner: user.id };
 }
 
 export async function refreshUserRagSession(): Promise<RagSession> {
-  const user = await requireCurrentUser();
-  // Issue and persist a replacement without relying on the old token to delete
-  // the expired session. Keep the stored credentials if issuance fails.
-  return ensureRagSessionForUser({ ...user, ragSessionId: null, ragSessionToken: null });
+  return updateSession(await requireCurrentUser(), "refresh");
 }
 
 export async function requireUserRagSession(): Promise<RagSession> {
@@ -157,50 +191,20 @@ export async function requireUserRagSession(): Promise<RagSession> {
 }
 
 export async function resetUserRagSession(): Promise<RagSession> {
-  const user = await requireCurrentUser();
-  const current = storedRagSession(user);
-
-  if (current) {
-    const response = await fetch(ragUrl(`/sessions/${encodeURIComponent(current.id)}`), {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${current.token}` },
-    });
-
-    if (!response.ok) {
-      throw await toProxyError(response, "Failed to delete the previous RAG session");
-    }
-  }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      ragSessionId: null,
-      ragSessionToken: null,
-    },
-  });
-
-  return ensureRagSessionForUser({
-    ...user,
-    ragSessionId: null,
-    ragSessionToken: null,
-  });
+  return updateSession(await requireCurrentUser(), "reset");
 }
 
 export async function ensureRagSessionForRequest(): Promise<RagSession> {
   const user = await getCurrentUser();
-  if (user) return ensureRagSessionForUser(user);
-
-  const demoSession = getDemoRagSession();
-  if (demoSession) return demoSession;
-
-  return setDemoRagSession(await createRagSession());
+  if (user) return updateSession(user, "refresh");
+  return ensureDemoRagSession(createRagSession);
 }
 
-export async function requireRagSessionForRequest(): Promise<RagSession> {
+export async function requireRagSessionForRequest() {
   const user = await getCurrentUser();
   if (user) {
     const session = storedRagSession(user);
-    if (session) return session;
+    if (session) return { ...session, owner: user.id };
     throw NextResponse.json(
       { error: "No RAG session has been created for this user yet." },
       { status: 409 },
@@ -208,7 +212,7 @@ export async function requireRagSessionForRequest(): Promise<RagSession> {
   }
 
   const demoSession = getDemoRagSession();
-  if (demoSession) return demoSession;
+  if (demoSession) return { ...demoSession, owner: "guest" };
   throw NextResponse.json({ error: "No demo RAG session has been created yet." }, { status: 409 });
 }
 

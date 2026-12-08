@@ -1,3 +1,4 @@
+import { InvalidSparqlIri, sparqlIri } from "@/lib/sparqlIri";
 import { NextResponse } from "next/server";
 import { toErrorMessage } from "@/lib/errors";
 import { sparqlSelect } from "@/lib/sparql";
@@ -61,7 +62,7 @@ export async function GET(req: Request) {
           (SAMPLE(?access) AS ?accessRights)
           (GROUP_CONCAT(DISTINCT STR(?license); separator="|") AS ?licenses)
         WHERE {
-          BIND(<${paperIri}> AS ?paper)
+          BIND(${sparqlIri(paperIri)} AS ?paper)
 
           OPTIONAL { ?paper rdf:type ?type0 . }
           
@@ -120,7 +121,7 @@ export async function GET(req: Request) {
         (MIN(STR(?affRor0)) AS ?affRor)
         (MIN(STR(?cc0)) AS ?countryRaw)
       WHERE {
-        BIND(<${paperIri}> AS ?paper)
+        BIND(${sparqlIri(paperIri)} AS ?paper)
         {
           ?authorship upbkg:paper ?paper ; upbkg:author ?a .
           OPTIONAL { ?authorship upbkg:authorOrder ?authorOrder . }
@@ -277,6 +278,7 @@ export async function GET(req: Request) {
             authorsDetailed,
         });
     } catch (error: unknown) {
+      if (error instanceof InvalidSparqlIri) return NextResponse.json({ error: error.message }, { status: 400 });
         return NextResponse.json({ error: toErrorMessage(error, "Unknown error") }, { status: 500 });
     }
 }

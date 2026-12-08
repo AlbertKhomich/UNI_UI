@@ -1,5 +1,7 @@
 "use client";
 
+import LoadingIndicator from "@/components/LoadingIndicator";
+
 import React from "react"
 import CountryPopularityMap from "@/components/CountryPopularityMap";
 import { Row } from "@/lib/types";
@@ -139,14 +141,7 @@ export default function UsersByCountryWidget({
                         <div className={`absolute inset-[18px] rounded-full ${isDark ? "bg-black" : "bg-white"}`} />
                         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                             {loading ? (
-                                <div className="flex flex-col items-center gap-2 text-sm text-gray-500">
-                                    <span className="country-loading-dots" aria-hidden="true">
-                                        <span />
-                                        <span />
-                                        <span />
-                                    </span>
-                                    <span>Loading...</span>
-                                </div>
+                                <LoadingIndicator className="flex-col text-sm text-gray-500" />
                             ) : (
                                 <>
                                     <div className={`text-4xl font-semibold tracking-tight ${isDark ? "text-white/85" : "text-slate-800"}`}>
