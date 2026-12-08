@@ -101,7 +101,7 @@ async function createRagSession(): Promise<RagSession> {
     body: JSON.stringify({
       config: {
         ttl_seconds: RAG_SESSION_TTL_SECONDS,
-        sparql_endpoint: "http://131.234.26.202:9080/sparql",
+        sparql_endpoint: "http://127.0.0.1:9084/sparql",
         embedding: { device: "cpu" },
       },
     }),
