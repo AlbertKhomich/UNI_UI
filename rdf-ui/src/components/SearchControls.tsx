@@ -34,7 +34,7 @@ type SearchControlsProps = {
   canSearch: boolean;
   err: string | null;
   hasItems: boolean;
-  hasUploadedDocuments: boolean;
+  attachments: { id: string; filename: string; size: number | null }[];
   loading: boolean;
   onApplyPrefix: (prefix: SearchPrefix) => void;
   onAskAi: () => void;
@@ -56,6 +56,17 @@ type SearchControlsProps = {
   yearRange: SearchYearRange;
 };
 
+function formatFileSize(bytes: number): string {
+  const units = ["B", "kB", "MB", "GB", "TB", "PB"];
+  let size = bytes;
+  let unit = 0;
+  while (Math.round(size) >= 1000 && unit < units.length - 1) {
+    size /= 1000;
+    unit++;
+  }
+  return `${Math.round(size)} ${units[unit]}`;
+}
+
 export default function SearchControls(props: SearchControlsProps) {
   const {
     aiAnswer,
@@ -71,7 +82,7 @@ export default function SearchControls(props: SearchControlsProps) {
     canSearch,
     err,
     hasItems,
-    hasUploadedDocuments,
+    attachments,
     loading,
     onApplyPrefix,
     onAskAi,
@@ -139,7 +150,7 @@ export default function SearchControls(props: SearchControlsProps) {
         </div>
 
         {aiEnabled ? (
-          <div key="ai" className="mode-panel-enter flex flex-wrap items-center gap-2">
+          <div key="ai" className="mode-panel-enter relative flex flex-wrap items-center gap-2">
             {uploadDocumentsReady ? (
               <label className={`${prefixButtonClass} inline-flex cursor-pointer items-center gap-2`}>
                 <FiUpload aria-hidden="true" size={15} />
@@ -167,7 +178,28 @@ export default function SearchControls(props: SearchControlsProps) {
                 {uploadDocumentsLoading ? <LoadingIndicator variant="ai" label="Preparing upload..." /> : <span>Upload documents</span>}
               </button>
             )}
-            {hasUploadedDocuments ? (
+            {uploadDocumentsReady && (
+              <details className="lg:relative">
+                <summary className={`${prefixButtonClass} cursor-pointer`}>
+                  Attachments ({attachments.length})
+                </summary>
+                <div className="absolute left-0 z-20 mt-1 max-h-64 w-full max-w-[30rem] overflow-y-auto lg:w-[30rem] rounded-md border border-foreground/25 bg-background text-sm text-foreground shadow-lg">
+                  {attachments.length ? (
+                    <ul aria-label="Uploaded attachments">
+                      {attachments.map(({ id, filename, size }) => (
+                        <li key={id} className="flex items-baseline justify-between gap-3 px-3 py-2 even:bg-foreground/5">
+                          <span className="min-w-0 truncate" title={filename}>{filename}</span>
+                          <span className="shrink-0 text-xs tabular-nums">
+                            {size === null ? "Size unavailable" : formatFileSize(size)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="p-3">No attachments yet.</p>}
+                </div>
+              </details>
+            )}
+            {attachments.length > 0 ? (
               <button
                 type="button"
                 className={`${prefixButtonClass} inline-flex items-center gap-2 disabled:cursor-wait disabled:opacity-50`}

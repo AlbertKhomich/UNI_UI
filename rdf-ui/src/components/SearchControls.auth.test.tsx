@@ -20,7 +20,7 @@ function renderAiControls(overrides: Partial<React.ComponentProps<typeof SearchC
     canSearch: false,
     err: null,
     hasItems: false,
-    hasUploadedDocuments: false,
+    attachments: [],
     loading: false,
     onApplyPrefix: vi.fn(),
     onAskAi: vi.fn(),
@@ -73,10 +73,17 @@ describe("SearchControls upload authorization", () => {
   it("shows clear attachments only when the documents endpoint found documents", async () => {
     const user = userEvent.setup();
     const props = renderAiControls({
-      hasUploadedDocuments: true,
+      attachments: [{ id: "doc-1", filename: "2026_TRR_318_AA_poster.pdf", size: 11_137_814 }],
       uploadDocumentsReady: true,
     });
 
+    const toggle = screen.getByText("Attachments (1)");
+    await user.click(toggle);
+    expect(toggle.closest("details")).toHaveAttribute("open");
+    expect(screen.getByTitle("2026_TRR_318_AA_poster.pdf")).toBeVisible();
+    expect(screen.getByText("11 MB")).toBeVisible();
+    await user.click(toggle);
+    expect(toggle.closest("details")).not.toHaveAttribute("open");
     await user.click(screen.getByRole("button", { name: "Clear attachments" }));
 
     expect(props.onClearAttachments).toHaveBeenCalledOnce();

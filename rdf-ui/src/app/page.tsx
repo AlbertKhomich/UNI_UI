@@ -61,27 +61,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function collectDocumentStatuses(payload: unknown): string[] {
-  if (isRecord(payload) && typeof payload.status === "string") return [payload.status.toLowerCase()];
-
-  const source = isRecord(payload) && Array.isArray(payload.documents)
-    ? payload.documents
-    : Array.isArray(payload)
-      ? payload
-      : isRecord(payload) && Array.isArray(payload.items)
-        ? payload.items
-        : [];
-
-  return source
-    .map((item) => (isRecord(item) && typeof item.status === "string" ? item.status.toLowerCase() : ""))
-    .filter(Boolean);
+function documentItems(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  if (!isRecord(payload)) return [];
+  if (Array.isArray(payload.documents)) return payload.documents;
+  return Array.isArray(payload.items) ? payload.items : [];
 }
 
-function hasDocuments(payload: unknown): boolean {
-  if (Array.isArray(payload)) return payload.length > 0;
-  if (!isRecord(payload)) return false;
-  if (Array.isArray(payload.documents)) return payload.documents.length > 0;
-  return Array.isArray(payload.items) && payload.items.length > 0;
+function readAttachments(payload: unknown) {
+  return documentItems(payload).map((item, index) => {
+    const size = readOptionalNumber(item, ["size", "size_bytes"]);
+    return {
+      id: readOptionalString(item, ["id", "document_id"]) ?? String(index),
+      filename: readOptionalString(item, ["filename", "file_name", "name"]) ?? "Unnamed file",
+      size: size !== undefined && Number.isSafeInteger(size) && size >= 0 ? size : null,
+    };
+  });
+}
+
+function collectDocumentStatuses(payload: unknown): string[] {
+  if (isRecord(payload) && typeof payload.status === "string") return [payload.status.toLowerCase()];
+  return documentItems(payload)
+    .map((item) => (isRecord(item) && typeof item.status === "string" ? item.status.toLowerCase() : ""))
+    .filter(Boolean);
 }
 
 function summarizeDocumentStatus(statuses: string[]): RagDocumentStatus {
@@ -257,7 +259,8 @@ export default function HomePage() {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [clearingAttachments, setClearingAttachments] = useState(false);
-  const [hasAiDocuments, setHasAiDocuments] = useState(false);
+  const [attachments, setAttachments] = useState<ReturnType<typeof readAttachments>>([]);
+  const documentRequests = useRef({ started: 0, applied: 0 });
   const [aiSources, setAiSources] = useState<RagSource[]>([]);
   const [ragSessionStatus, setRagSessionStatus] = useState<RagSessionStatus>("idle");
   const dq = useDebounce(aiEnabled ? "" : q, 400);
@@ -393,12 +396,17 @@ export default function HomePage() {
   }
 
   const pollDocumentStatus = useCallback(async (): Promise<void> => {
+    const initialization = ragInitializationRef.current;
+    if (!initialization || initialization.owner !== ragOwner || initialization.controller.signal.aborted) return;
+    const request = ++documentRequests.current.started;
     const response = await fetch("/api/rag/documents");
     const payload = await readApiJson(response, "Failed to load document status");
+    if (initialization.controller.signal.aborted || request < documentRequests.current.applied) return;
+    documentRequests.current.applied = request;
     const statuses = collectDocumentStatuses(payload);
-    setHasAiDocuments(hasDocuments(payload));
+    setAttachments(readAttachments(payload));
     setAiDocumentStatus(statuses.length > 0 ? summarizeDocumentStatus(statuses) : "idle");
-  }, []);
+  }, [ragOwner]);
 
   const initializeRagSession = useCallback(async (): Promise<void> => {
     if (ragOwner === null) return;
@@ -413,7 +421,7 @@ export default function HomePage() {
     setAiError(null);
     setAiAnswer("");
     setAiSources([]);
-    setHasAiDocuments(false);
+    setAttachments([]);
     setAiDocumentStatus("idle");
 
     try {
@@ -424,7 +432,7 @@ export default function HomePage() {
       const payload = await readApiJson(documents, "Failed to load document status");
       if (signal.aborted) return;
       const statuses = collectDocumentStatuses(payload);
-      setHasAiDocuments(hasDocuments(payload));
+      setAttachments(readAttachments(payload));
       setAiDocumentStatus(statuses.length > 0 ? summarizeDocumentStatus(statuses) : "idle");
       setReadyRagOwner(ragOwner);
       setRagSessionStatus("ready");
@@ -525,7 +533,8 @@ export default function HomePage() {
     try {
       const response = await fetch("/api/rag/session", { method: "DELETE" });
       await readApiJson(response, "Failed to clear attachments");
-      setHasAiDocuments(false);
+      documentRequests.current.applied = ++documentRequests.current.started;
+      setAttachments([]);
       setAiDocumentStatus("idle");
       setAiAnswer("");
       setAiSources([]);
@@ -634,7 +643,7 @@ export default function HomePage() {
         canSearch={canSearch}
         err={err}
         hasItems={items.length > 0}
-        hasUploadedDocuments={authStatus === "authenticated" && hasAiDocuments}
+        attachments={authStatus === "authenticated" && aiSessionReady ? attachments : []}
         loading={loading}
         onApplyPrefix={applySearchPrefix}
         onAskAi={handleAskAi}
