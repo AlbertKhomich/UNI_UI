@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getDemoRagSession, ensureDemoRagSession, RAG_SESSION_TTL_SECONDS, type RagSession } from "@/lib/ragDemoSession";
+import { getDemoRagSession, ensureDemoRagSession, DEMO_RAG_SESSION_TTL_SECONDS, type RagSession } from "@/lib/ragDemoSession";
 
 const RAG_BASE_URL = process.env.RAG_BASE_URL ?? "https://rag.trr318.dice-research.org";
 
@@ -85,7 +85,9 @@ function storedRagSession(user: {
   return { id: user.ragSessionId, token: user.ragSessionToken };
 }
 
-async function createRagSession(): Promise<RagSession> {
+const USER_RAG_SESSION_TTL_SECONDS = 100 * 365 * 24 * 3600;
+
+async function createRagSession(ttlSeconds: number): Promise<RagSession> {
   const issuerToken = process.env["X-ISSUER-TOKEN"]?.trim();
   if (!issuerToken) {
     throw new Error("X-ISSUER-TOKEN is not configured.");
@@ -100,7 +102,7 @@ async function createRagSession(): Promise<RagSession> {
     },
     body: JSON.stringify({
       config: {
-        ttl_seconds: RAG_SESSION_TTL_SECONDS,
+        ttl_seconds: ttlSeconds,
         sparql_endpoint: "http://127.0.0.1:9084/sparql",
         embedding: { device: "cpu" },
       },
@@ -120,6 +122,13 @@ async function createRagSession(): Promise<RagSession> {
     );
   }
 
+  const issuerExpiry = Date.parse(readString(payload, ["expires_at", "expiresAt"]));
+  if (Number.isFinite(issuerExpiry)) {
+    console.info("RAG session created. Expires at", new Date(issuerExpiry).toISOString());
+  } else {
+    const estimatedExpiry = new Date(Date.now() + ttlSeconds * 1000);
+    console.info("RAG session created. Estimated expiry from requested TTL", estimatedExpiry.toISOString());
+  }
   return { id, token };
 }
 
@@ -152,7 +161,7 @@ async function updateSession(user: CurrentUser, action: "ensure" | "refresh" | "
         }
       }
 
-      const created = await createRagSession();
+      const created = await createRagSession(USER_RAG_SESSION_TTL_SECONDS);
       try {
         await tx.user.update({
           where: { id: user.id },
@@ -197,7 +206,7 @@ export async function resetUserRagSession(): Promise<RagSession> {
 export async function ensureRagSessionForRequest(): Promise<RagSession> {
   const user = await getCurrentUser();
   if (user) return updateSession(user, "refresh");
-  return ensureDemoRagSession(createRagSession);
+  return ensureDemoRagSession(() => createRagSession(DEMO_RAG_SESSION_TTL_SECONDS));
 }
 
 export async function requireRagSessionForRequest() {
