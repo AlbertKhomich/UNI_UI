@@ -107,11 +107,17 @@ export default function SearchControls(props: SearchControlsProps) {
   } = props;
 
   const [yearFrom, yearTo] = yearRange;
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const yearInputClass = `${prefixButtonClass} w-24 appearance-none text-center outline-none`;
   const attachmentInFlight = ["uploading", "pending", "parsing", "chunking", "embedding"].includes(aiDocumentStatus);
   const showWorking = aiLoading || attachmentInFlight;
   const askDisabled = !aiSessionReady || clearingAttachments || aiLoading || attachmentInFlight || query.trim().length === 0;
+
+  function handleAsk(): void {
+    setAttachmentsOpen(false);
+    onAskAi();
+  }
 
   async function handleCopyAnswer(): Promise<void> {
     try {
@@ -132,7 +138,7 @@ export default function SearchControls(props: SearchControlsProps) {
         onKeyDown={(event) => {
           if (!aiEnabled || event.key !== "Enter" || event.nativeEvent.isComposing || askDisabled) return;
           event.preventDefault();
-          onAskAi();
+          handleAsk();
         }}
         placeholder={aiEnabled ? "Ask the knowledge base..." : "Search paper title... (a:, aff:, c:)"}
         className={searchInputClass}
@@ -140,7 +146,10 @@ export default function SearchControls(props: SearchControlsProps) {
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <div className="inline-flex items-center gap-2 pr-1">
-          <ToggleSwitch checked={aiEnabled} onChange={onToggleAi} />
+          <ToggleSwitch checked={aiEnabled} onChange={(enabled) => {
+            setAttachmentsOpen(false);
+            onToggleAi(enabled);
+          }} />
           <span
             className={`inline-flex items-center gap-1 text-sm font-medium transition-colors duration-300 ${
               aiEnabled ? "text-green-500" : "text-gray-500"
@@ -152,7 +161,7 @@ export default function SearchControls(props: SearchControlsProps) {
         </div>
 
         {aiEnabled ? (
-          <div key="ai" className="mode-panel-enter relative flex flex-wrap items-center gap-2">
+          <div key="ai" className="mode-panel-enter flex flex-wrap items-center gap-2">
             {uploadDocumentsReady ? (
               <label className={`${prefixButtonClass} inline-flex cursor-pointer items-center gap-2`}>
                 <FiUpload aria-hidden="true" size={15} />
@@ -181,25 +190,16 @@ export default function SearchControls(props: SearchControlsProps) {
               </button>
             )}
             {uploadDocumentsReady && (
-              <details className="lg:relative">
-                <summary className={`${prefixButtonClass} cursor-pointer`}>
-                  Attachments ({attachments.length})
-                </summary>
-                <div className="absolute left-0 z-20 mt-1 max-h-64 w-full max-w-[30rem] overflow-y-auto lg:w-[30rem] rounded-md border border-foreground/25 bg-background text-sm text-foreground shadow-lg">
-                  {attachments.length ? (
-                    <ul aria-label="Uploaded attachments">
-                      {attachments.map(({ id, filename, size }) => (
-                        <li key={id} className="flex items-baseline justify-between gap-3 px-3 py-2 even:bg-foreground/5">
-                          <span className="min-w-0 truncate" title={filename}>{filename}</span>
-                          <span className="shrink-0 text-xs tabular-nums">
-                            {size === null ? "Size unavailable" : formatFileSize(size)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <p className="p-3">No attachments yet.</p>}
-                </div>
-              </details>
+              <button
+                type="button"
+                className={prefixButtonClass}
+                aria-expanded={attachmentsOpen}
+                aria-controls="attachment-list"
+                onClick={() => setAttachmentsOpen((open) => !open)}
+              >
+                <span aria-hidden="true">{attachmentsOpen ? "▾" : "▸"} </span>
+                Attachments ({attachments.length})
+              </button>
             )}
             {attachments.length > 0 ? (
               <button
@@ -216,7 +216,7 @@ export default function SearchControls(props: SearchControlsProps) {
               type="button"
               className={`${prefixButtonClass} inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50`}
               disabled={askDisabled}
-              onClick={onAskAi}
+              onClick={handleAsk}
             >
               <FiSend aria-hidden="true" size={15} />
               ask
@@ -283,6 +283,23 @@ export default function SearchControls(props: SearchControlsProps) {
           </div>
         )}
       </div>
+
+      {aiEnabled && uploadDocumentsReady && (
+        <div id="attachment-list" hidden={!attachmentsOpen} className="mt-2 w-full max-w-[30rem] rounded-md border border-foreground/25 bg-background text-sm text-foreground shadow-lg">
+          {attachments.length ? (
+            <ul aria-label="Uploaded attachments">
+              {attachments.map(({ id, filename, size }) => (
+                <li key={id} className="flex items-baseline justify-between gap-3 px-3 py-2 even:bg-foreground/5">
+                  <span className="min-w-0 truncate" title={filename}>{filename}</span>
+                  <span className="shrink-0 text-xs tabular-nums">
+                    {size === null ? "Size unavailable" : formatFileSize(size)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="p-3">No attachments yet.</p>}
+        </div>
+      )}
 
       <div className="mt-3 min-h-6">
         {aiEnabled ? (

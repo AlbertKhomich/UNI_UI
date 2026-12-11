@@ -79,11 +79,11 @@ describe("SearchControls upload authorization", () => {
 
     const toggle = screen.getByText("Attachments (1)");
     await user.click(toggle);
-    expect(toggle.closest("details")).toHaveAttribute("open");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTitle("2026_TRR_318_AA_poster.pdf")).toBeVisible();
     expect(screen.getByText("11 MB")).toBeVisible();
     await user.click(toggle);
-    expect(toggle.closest("details")).not.toHaveAttribute("open");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     await user.click(screen.getByRole("button", { name: "Clear attachments" }));
 
     expect(props.onClearAttachments).toHaveBeenCalledOnce();
@@ -103,10 +103,14 @@ describe("AI session readiness", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Preparing AI");
   });
 
-  it("allows asking after setup completes", async () => {
+  it("folds the attachment list when Ask is clicked after setup completes", async () => {
     const user = userEvent.setup();
-    const props = renderAiControls({ query: "Question" });
+    const props = renderAiControls({ query: "Question", uploadDocumentsReady: true });
+    const toggle = screen.getByText("Attachments (0)");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     await user.click(screen.getByRole("button", { name: "ask" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(props.onAskAi).toHaveBeenCalledOnce();
   });
 
