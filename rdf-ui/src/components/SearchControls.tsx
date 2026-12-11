@@ -30,6 +30,7 @@ type SearchControlsProps = {
   aiSessionReady: boolean;
   aiSessionError: boolean;
   onRetryAiSession: () => void;
+  onStartNewSession?: () => void;
   aiSources: RagSource[];
   canSearch: boolean;
   err: string | null;
@@ -78,6 +79,7 @@ export default function SearchControls(props: SearchControlsProps) {
     aiSessionReady,
     aiSessionError,
     onRetryAiSession,
+    onStartNewSession,
     aiSources,
     canSearch,
     err,
@@ -220,7 +222,12 @@ export default function SearchControls(props: SearchControlsProps) {
               ask
             </button>
             {!aiSessionReady && (aiSessionError ? (
-              <button type="button" className={prefixButtonClass} onClick={onRetryAiSession}>Retry AI setup</button>
+              <>
+                <button type="button" disabled={clearingAttachments} className={prefixButtonClass} onClick={onRetryAiSession}>Retry AI setup</button>
+                {onStartNewSession && (
+                  <button type="button" disabled={clearingAttachments} className={prefixButtonClass} onClick={onStartNewSession}>Start new session</button>
+                )}
+              </>
             ) : <LoadingIndicator variant="ai" label="Preparing AI..." className="text-sm text-gray-500" />)}
             {aiDocumentStatus ? (
               <span className="text-sm text-gray-500">{aiDocumentStatus}</span>

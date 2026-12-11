@@ -169,18 +169,19 @@ describe("per-user RAG session isolation", () => {
     });
   });
 
-  it("reuses a healthy session on refresh and replaces a missing session during initialization", async () => {
+  it.each([404, 410])("preserves the stored session when the documents endpoint returns %i", async (status) => {
     authenticateAs(USER_A_EMAIL);
     mockCreatedRagSession("first", "token");
     await ensureUserRagSession();
     const upstream = vi.fn()
-      .mockResolvedValueOnce(Response.json([]))
-      .mockResolvedValueOnce(new Response(null, { status: 410 }))
-      .mockResolvedValueOnce(Response.json({ id: "replacement", token: "new-token" }));
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(Response.json([]));
     vi.stubGlobal("fetch", upstream);
-    await expect(refreshUserRagSession()).resolves.toMatchObject({ id: "first" });
-    await expect(ensureRagSessionForRequest()).resolves.toMatchObject({ id: "replacement" });
-    expect(upstream).toHaveBeenCalledTimes(3);
+
+    await expect(ensureRagSessionForRequest()).rejects.toMatchObject({ status });
+    await expect(requireUserRagSession()).resolves.toEqual({ id: "first", token: "token" });
+    await expect(refreshUserRagSession()).resolves.toEqual({ id: "first", token: "token" });
+    expect(upstream).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a reusable demo session for anonymous AI requests", async () => {

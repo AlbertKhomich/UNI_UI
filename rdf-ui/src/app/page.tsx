@@ -16,7 +16,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import { useSearchState } from "@/hooks/useSearchState";
 import { useTheme } from "@/hooks/useTheme";
 import { uploadErrorMessage } from "@/lib/uploadError";
-import { RagUploadError, RagRateLimitError, RagStreamError, withRagSessionRetry } from "@/lib/ragRetry";
+import { RagSessionUnavailableError, RagUploadError, RagRateLimitError, RagStreamError, withRagSessionRetry } from "@/lib/ragRetry";
 import {
   canonicalizeUpbkgIri,
   extractDirectAuthorIri,
@@ -30,7 +30,7 @@ export { initialDescribeIriFromLocation, initialQueryFromLocation, toSearchQuery
 
 type SearchYearRange = [string, string];
 type RagDocumentStatus = "idle" | "uploading" | "pending" | "parsing" | "chunking" | "embedding" | "indexed" | "failed";
-type RagSessionStatus = "idle" | "loading" | "ready" | "error";
+type RagSessionStatus = "unavailable" | "idle" | "loading" | "ready" | "error";
 type RagSource = {
   chunk_id?: string;
   href?: string;
@@ -395,18 +395,27 @@ export default function HomePage() {
     setQ(`a: ${authorIri}`);
   }
 
+  const checkSessionResponse = useCallback((response: Response) => {
+    if (response.status !== 410 || authStatus !== "authenticated") return;
+    if (ragInitializationRef.current?.owner !== ragOwner) return;
+    setRagSessionStatus("unavailable");
+    throw new RagSessionUnavailableError("The RAG service reports that your session is unavailable (410). Retry to keep using it, or start a new session to clear its attachments.");
+  }, [authStatus, ragOwner]);
+
   const pollDocumentStatus = useCallback(async (): Promise<void> => {
     const initialization = ragInitializationRef.current;
     if (!initialization || initialization.owner !== ragOwner || initialization.controller.signal.aborted) return;
     const request = ++documentRequests.current.started;
     const response = await fetch("/api/rag/documents");
+    if (initialization.controller.signal.aborted || request < documentRequests.current.applied) return;
+    checkSessionResponse(response);
     const payload = await readApiJson(response, "Failed to load document status");
     if (initialization.controller.signal.aborted || request < documentRequests.current.applied) return;
     documentRequests.current.applied = request;
     const statuses = collectDocumentStatuses(payload);
     setAttachments(readAttachments(payload));
     setAiDocumentStatus(statuses.length > 0 ? summarizeDocumentStatus(statuses) : "idle");
-  }, [ragOwner]);
+  }, [ragOwner, checkSessionResponse]);
 
   const initializeRagSession = useCallback(async (): Promise<void> => {
     if (ragOwner === null) return;
@@ -426,9 +435,13 @@ export default function HomePage() {
 
     try {
       const response = await fetch("/api/rag/session", { method: "POST", signal });
+      if (signal.aborted) return;
+      checkSessionResponse(response);
       await readApiJson(response, "Failed to prepare your RAG session");
       if (signal.aborted) return;
       const documents = await fetch("/api/rag/documents", { signal });
+      if (signal.aborted) return;
+      checkSessionResponse(documents);
       const payload = await readApiJson(documents, "Failed to load document status");
       if (signal.aborted) return;
       const statuses = collectDocumentStatuses(payload);
@@ -439,10 +452,10 @@ export default function HomePage() {
     } catch (error: unknown) {
       if (signal.aborted) return;
       ragInitializationRef.current = null;
-      setRagSessionStatus("error");
+      setRagSessionStatus(error instanceof RagSessionUnavailableError ? "unavailable" : "error");
       setAiError(error instanceof Error ? error.message : "Failed to prepare your RAG session");
     }
-  }, [ragOwner]);
+  }, [ragOwner, checkSessionResponse]);
 
   useEffect(() => {
     if (authStatus === "authenticated" || (authStatus === "unauthenticated" && aiEnabled)) {
@@ -464,6 +477,7 @@ export default function HomePage() {
 
   async function refreshRagSession(): Promise<void> {
     const response = await fetch("/api/rag/session", { method: "PATCH" });
+    checkSessionResponse(response);
     await readApiJson(response, "Failed to refresh your RAG session");
     setRagSessionStatus("ready");
     await pollDocumentStatus();
@@ -494,6 +508,7 @@ export default function HomePage() {
           method: "POST",
           body: form,
         });
+        checkSessionResponse(response);
         if (!response.ok) {
           const contentType = response.headers.get("content-type") ?? "";
           const payload = contentType.includes("json")
@@ -538,7 +553,12 @@ export default function HomePage() {
       setAiDocumentStatus("idle");
       setAiAnswer("");
       setAiSources([]);
-      setRagSessionStatus("ready");
+      if (ragSessionStatus === "unavailable") {
+        ragInitializationRef.current?.controller.abort();
+        await initializeRagSession();
+      } else {
+        setRagSessionStatus("ready");
+      }
     } catch (error: unknown) {
       setAiError(error instanceof Error ? error.message : "Failed to clear attachments");
     } finally {
@@ -564,6 +584,7 @@ export default function HomePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question }),
         });
+        checkSessionResponse(response);
         await readRagStream(response, (event) => {
           if (event.type === "token" && typeof event.text === "string") {
             setAiAnswer((answer) => `${answer}${event.text}`);
@@ -637,8 +658,16 @@ export default function HomePage() {
         aiError={aiError}
         aiLoading={aiLoading}
         aiSessionReady={aiSessionReady}
-        onRetryAiSession={() => void initializeRagSession()}
-        aiSessionError={ragSessionStatus === "error"}
+        onRetryAiSession={() => {
+          ragInitializationRef.current?.controller.abort();
+          void initializeRagSession();
+        }}
+        onStartNewSession={authStatus === "authenticated" && ragSessionStatus === "unavailable" ? () => {
+          if (window.confirm("Start a new RAG session and clear all attachments from the previous session?")) {
+            void handleClearAttachments();
+          }
+        } : undefined}
+        aiSessionError={ragSessionStatus === "error" || ragSessionStatus === "unavailable"}
         aiSources={aiSources}
         canSearch={canSearch}
         err={err}

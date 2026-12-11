@@ -150,11 +150,9 @@ async function updateSession(user: CurrentUser, action: "ensure" | "refresh" | "
         const headers = { Authorization: `Bearer ${current.token}` };
         if (action === "refresh") {
           const status = await fetch(`${path}/documents`, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
-          if (status.ok) {
-            await status.body?.cancel();
-            return current;
-          }
-          if (![404, 410].includes(status.status)) throw await toProxyError(status, "Failed to verify session");
+          if (!status.ok) throw await toProxyError(status, "Failed to verify session");
+          await status.body?.cancel();
+          return current;
         } else {
           const deleted = await fetch(path, { method: "DELETE", headers, signal: AbortSignal.timeout(5000) });
           if (!deleted.ok && ![404, 410].includes(deleted.status)) throw await toProxyError(deleted, "Failed to clear session");
