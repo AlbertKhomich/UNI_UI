@@ -12,9 +12,35 @@ vi.mock("@/components/SiteHeader", () => ({ default: () => null }));
 vi.mock("@/components/CountryWidget", () => ({ default: () => null }));
 vi.mock("@/components/PaperResultsList", () => ({ default: () => null }));
 vi.mock("@/components/SearchControls", () => ({ default: (props: {
-  aiSessionReady: boolean; onToggleAi: (enabled: boolean) => void;
-}) => <><button onClick={() => props.onToggleAi(true)}>Enable AI</button><span>{props.aiSessionReady ? "ready" : "waiting"}</span></> }));
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  aiSessionReady: boolean; aiDocumentStatus: string; onToggleAi: (enabled: boolean) => void;
+}) => <><button onClick={() => props.onToggleAi(true)}>Enable AI</button><span>{props.aiSessionReady ? "ready" : "waiting"}</span><span>{props.aiDocumentStatus}</span></> }));
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); auth.status = "authenticated"; });
+it("hides the status for previously indexed attachments when entering AI mode", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+    url.endsWith("/documents") ? [{ id: "doc-1", status: "indexed" }] : { ready: true }
+  )));
+  await act(async () => { render(<HomePage />); });
+  await act(async () => { screen.getByText("Enable AI").click(); });
+  expect(screen.getByText("ready")).toBeInTheDocument();
+  expect(screen.queryByText("indexed")).toBeNull();
+});
+it("dismisses the indexed status three seconds after indexing finishes", async () => {
+  vi.useFakeTimers();
+  let status = "embedding";
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+    url.endsWith("/documents") ? [{ id: "doc-1", status }] : { ready: true }
+  )));
+  await act(async () => { render(<HomePage />); });
+  await act(async () => { screen.getByText("Enable AI").click(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+  expect(screen.getByText("embedding")).toBeInTheDocument();
+  status = "indexed";
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2999); });
+  expect(screen.getByText("indexed")).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.queryByText("indexed")).toBeNull();
+});
 it("waits for demo initialization after logout", async () => {
   let finishDemo!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn((url: string) => {

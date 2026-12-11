@@ -69,10 +69,10 @@ function documentItems(payload: unknown): unknown[] {
 }
 
 function readAttachments(payload: unknown) {
-  return documentItems(payload).map((item, index) => {
+  return documentItems(payload).map((item) => {
     const size = readOptionalNumber(item, ["size", "size_bytes"]);
     return {
-      id: readOptionalString(item, ["id", "document_id"]) ?? String(index),
+      id: readOptionalString(item, ["id", "document_id"]) ?? null,
       filename: readOptionalString(item, ["filename", "file_name", "name"]) ?? "Unnamed file",
       size: size !== undefined && Number.isSafeInteger(size) && size >= 0 ? size : null,
     };
@@ -87,6 +87,7 @@ function collectDocumentStatuses(payload: unknown): string[] {
 }
 
 function summarizeDocumentStatus(statuses: string[]): RagDocumentStatus {
+  if (statuses.length === 0) return "idle";
   if (statuses.includes("failed")) return "failed";
   if (statuses.length > 0 && statuses.every((status) => status === "indexed")) return "indexed";
   if (statuses.includes("embedding")) return "embedding";
@@ -259,6 +260,7 @@ export default function HomePage() {
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [clearingAttachments, setClearingAttachments] = useState(false);
+  const [deletingAttachment, setDeletingAttachment] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<ReturnType<typeof readAttachments>>([]);
   const documentRequests = useRef({ started: 0, applied: 0 });
   const [aiSources, setAiSources] = useState<RagSource[]>([]);
@@ -414,7 +416,11 @@ export default function HomePage() {
     documentRequests.current.applied = request;
     const statuses = collectDocumentStatuses(payload);
     setAttachments(readAttachments(payload));
-    setAiDocumentStatus(statuses.length > 0 ? summarizeDocumentStatus(statuses) : "idle");
+    const status = summarizeDocumentStatus(statuses);
+    setAiDocumentStatus(previous => {
+      if (status !== "indexed" || isRagAttachmentInFlight(previous)) return status;
+      return previous === "indexed" ? "indexed" : "idle";
+    });
   }, [ragOwner, checkSessionResponse]);
 
   const initializeRagSession = useCallback(async (): Promise<void> => {
@@ -446,7 +452,8 @@ export default function HomePage() {
       if (signal.aborted) return;
       const statuses = collectDocumentStatuses(payload);
       setAttachments(readAttachments(payload));
-      setAiDocumentStatus(statuses.length > 0 ? summarizeDocumentStatus(statuses) : "idle");
+      const status = summarizeDocumentStatus(statuses);
+      setAiDocumentStatus(status === "indexed" ? "idle" : status);
       setReadyRagOwner(ragOwner);
       setRagSessionStatus("ready");
     } catch (error: unknown) {
@@ -539,6 +546,28 @@ export default function HomePage() {
     }
   }
 
+  async function handleDeleteAttachment(id: string): Promise<void> {
+    const signal = ragInitializationRef.current?.controller.signal;
+    if (authStatus !== "authenticated" || !aiSessionReady || !signal || clearingAttachments || deletingAttachment) return;
+
+    setDeletingAttachment(id);
+    setAiError(null);
+    try {
+      const response = await fetch(`/api/rag/documents/${encodeURIComponent(id)}`, { method: "DELETE", signal });
+      if (signal.aborted) return;
+      checkSessionResponse(response);
+      if (!response.ok) await readApiJson(response, "Failed to delete attachment");
+      if (signal.aborted) return;
+      documentRequests.current.applied = ++documentRequests.current.started;
+      setAttachments(current => current.filter(attachment => attachment.id !== id));
+      await pollDocumentStatus();
+    } catch (error: unknown) {
+      if (!signal.aborted) setAiError(error instanceof Error ? error.message : "Failed to delete attachment");
+    } finally {
+      setDeletingAttachment(null);
+    }
+  }
+
   async function handleClearAttachments(): Promise<void> {
     if (authStatus !== "authenticated" || clearingAttachments) return;
 
@@ -602,7 +631,16 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    if (!aiEnabled || aiDocumentStatus === "idle" || aiDocumentStatus === "indexed" || aiDocumentStatus === "failed") {
+    if (aiDocumentStatus !== "indexed") return;
+
+    const timeoutId = window.setTimeout(() => {
+      setAiDocumentStatus(status => status === "indexed" ? "idle" : status);
+    }, 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [aiDocumentStatus]);
+
+  useEffect(() => {
+    if (!aiEnabled || aiDocumentStatus === "uploading" || !isRagAttachmentInFlight(aiDocumentStatus)) {
       return;
     }
 
@@ -678,6 +716,8 @@ export default function HomePage() {
         onAskAi={handleAskAi}
         onCopyAiAnswer={handleCopyAiAnswer}
         onClearAttachments={handleClearAttachments}
+        onDeleteAttachment={handleDeleteAttachment}
+        deletingAttachment={deletingAttachment}
         onQueryChange={handleQueryChange}
         onRequestUpload={handleRequestUpload}
         onToggleAi={handleToggleAi}

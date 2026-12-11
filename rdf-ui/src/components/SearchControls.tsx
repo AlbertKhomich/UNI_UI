@@ -35,11 +35,13 @@ type SearchControlsProps = {
   canSearch: boolean;
   err: string | null;
   hasItems: boolean;
-  attachments: { id: string; filename: string; size: number | null }[];
+  attachments: { id: string | null; filename: string; size: number | null }[];
   loading: boolean;
   onApplyPrefix: (prefix: SearchPrefix) => void;
   onAskAi: () => void;
   onCopyAiAnswer: () => Promise<void>;
+  deletingAttachment: string | null;
+  onDeleteAttachment: (id: string) => void;
   onClearAttachments: () => void;
   onRequestUpload: () => void;
   onToggleAi: (enabled: boolean) => void;
@@ -89,6 +91,8 @@ export default function SearchControls(props: SearchControlsProps) {
     onApplyPrefix,
     onAskAi,
     onCopyAiAnswer,
+    deletingAttachment,
+    onDeleteAttachment,
     onClearAttachments,
     onRequestUpload,
     onToggleAi,
@@ -205,7 +209,7 @@ export default function SearchControls(props: SearchControlsProps) {
               <button
                 type="button"
                 className={`${prefixButtonClass} inline-flex items-center gap-2 disabled:cursor-wait disabled:opacity-50`}
-                disabled={clearingAttachments}
+                disabled={clearingAttachments || deletingAttachment !== null}
                 onClick={onClearAttachments}
               >
                 <FiTrash2 aria-hidden="true" size={15} />
@@ -223,9 +227,9 @@ export default function SearchControls(props: SearchControlsProps) {
             </button>
             {!aiSessionReady && (aiSessionError ? (
               <>
-                <button type="button" disabled={clearingAttachments} className={prefixButtonClass} onClick={onRetryAiSession}>Retry AI setup</button>
+                <button type="button" disabled={clearingAttachments || deletingAttachment !== null} className={prefixButtonClass} onClick={onRetryAiSession}>Retry AI setup</button>
                 {onStartNewSession && (
-                  <button type="button" disabled={clearingAttachments} className={prefixButtonClass} onClick={onStartNewSession}>Start new session</button>
+                  <button type="button" disabled={clearingAttachments || deletingAttachment !== null} className={prefixButtonClass} onClick={onStartNewSession}>Start new session</button>
                 )}
               </>
             ) : <LoadingIndicator variant="ai" label="Preparing AI..." className="text-sm text-gray-500" />)}
@@ -288,12 +292,23 @@ export default function SearchControls(props: SearchControlsProps) {
         <div id="attachment-list" hidden={!attachmentsOpen} className="mt-2 w-full max-w-[30rem] rounded-md border border-foreground/25 bg-background text-sm text-foreground shadow-lg">
           {attachments.length ? (
             <ul aria-label="Uploaded attachments">
-              {attachments.map(({ id, filename, size }) => (
-                <li key={id} className="flex items-baseline justify-between gap-3 px-3 py-2 even:bg-foreground/5">
+              {attachments.map(({ id, filename, size }, index) => (
+                <li key={id ?? index} className="grid grid-cols-[minmax(0,1fr)_auto_1.5rem] items-center gap-3 px-3 py-2 even:bg-foreground/5">
                   <span className="min-w-0 truncate" title={filename}>{filename}</span>
-                  <span className="shrink-0 text-xs tabular-nums">
+                  <span className="text-right text-xs tabular-nums">
                     {size === null ? "Size unavailable" : formatFileSize(size)}
                   </span>
+                  {id && (
+                    <button
+                      type="button"
+                      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center text-lg leading-none text-foreground/70 hover:text-foreground disabled:cursor-default disabled:opacity-50"
+                      aria-label={`Delete ${filename}`}
+                      disabled={clearingAttachments || deletingAttachment !== null}
+                      onClick={() => onDeleteAttachment(id)}
+                    >
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

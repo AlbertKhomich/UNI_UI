@@ -25,6 +25,8 @@ function renderAiControls(overrides: Partial<React.ComponentProps<typeof SearchC
     onApplyPrefix: vi.fn(),
     onAskAi: vi.fn(),
     onCopyAiAnswer: vi.fn(),
+    deletingAttachment: null,
+    onDeleteAttachment: vi.fn(),
     onClearAttachments: vi.fn(),
     onQueryChange: vi.fn(),
     onRequestUpload: vi.fn(),
@@ -82,6 +84,9 @@ describe("SearchControls upload authorization", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTitle("2026_TRR_318_AA_poster.pdf")).toBeVisible();
     expect(screen.getByText("11 MB")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Delete 2026_TRR_318_AA_poster.pdf" }));
+    expect(props.onDeleteAttachment).toHaveBeenCalledWith("doc-1");
+    expect(props.onClearAttachments).not.toHaveBeenCalled();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await user.click(screen.getByRole("button", { name: "Clear attachments" }));
